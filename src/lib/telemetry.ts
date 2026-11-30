@@ -121,7 +121,14 @@ export async function handleRequest(
       headers,
     })
   }
-  let route = routePattern(pathname)
+  let malformedPath = false
+  try {
+    // Use the result so production bundling retains validation and its errors.
+    malformedPath = decodeURI(pathname).length === 0
+  } catch {
+    malformedPath = true
+  }
+  let route = malformedPath ? 'unmatched' : routePattern(pathname)
   const start = performance.now()
   const parent = propagation.extract(
     context.active(),
@@ -140,6 +147,12 @@ export async function handleRequest(
     const response = await context.with(
       trace.setSpan(parent, span),
       async () => {
+        if (malformedPath) {
+          return new Response('Bad Request', {
+            status: 400,
+            headers: Object.fromEntries(securityHeaders),
+          })
+        }
         return next(request)
       }
     )

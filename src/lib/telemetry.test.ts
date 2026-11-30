@@ -73,6 +73,25 @@ describe('server telemetry', () => {
     expect(response.headers.get('x-request-id')).toBeTruthy()
   })
 
+  it('answers malformed encoded paths without invoking the handler', async () => {
+    const next = vi.fn(() => new Promise<Response>(() => {}))
+    const response = await Promise.race([
+      handleRequest(new Request('http://localhost/tasks/%E0%A4%A'), next),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 300)),
+    ])
+    expect(response).not.toBeNull()
+    expect(response?.status).toBe(400)
+    expect(response?.headers.get('x-request-id')).toBeTruthy()
+    expect(next).not.toHaveBeenCalled()
+    const metrics = await handleRequest(
+      new Request('http://localhost/api/metrics'),
+      () => new Response()
+    )
+    expect(await metrics.text()).toContain(
+      'http_requests_total{method="GET",route="unmatched",status="400"}'
+    )
+  })
+
   it('labels redirects separately and keeps unknown successful paths unmatched', async () => {
     await handleRequest(
       new Request('http://localhost/redirect-me'),
