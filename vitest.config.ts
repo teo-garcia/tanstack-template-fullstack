@@ -9,6 +9,20 @@ export default mergeConfig(
     },
     test: {
       setupFiles: ['./vitest.setup.ts'],
+      projects: [
+        {
+          extends: true,
+          test: { name: 'browser', exclude: ['src/lib/telemetry.test.ts'] },
+        },
+        {
+          resolve: { tsconfigPaths: true },
+          test: {
+            name: 'server',
+            include: ['src/lib/telemetry.test.ts'],
+            browser: { enabled: false },
+          },
+        },
+      ],
     },
   })
 )

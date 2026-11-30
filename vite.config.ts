@@ -17,7 +17,7 @@ export default defineConfig({
   },
   plugins: [
     tanstackStart(),
-    nitro(),
+    nitro({ plugins: ['./src/telemetry-plugin.ts'] }),
     viteReact(),
     babel({
       include: /\.[jt]sx?$/,
