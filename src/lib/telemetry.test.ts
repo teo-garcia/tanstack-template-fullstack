@@ -59,6 +59,29 @@ describe('server telemetry', () => {
     expect(body).not.toContain('app-123.js')
   })
 
+  it('keeps asset labels for 304 revalidations', async () => {
+    for (const path of ['/assets/app-123.js', '/favicon.ico']) {
+      await handleRequest(
+        new Request(`http://localhost${path}`, {
+          headers: { 'if-none-match': '"asset-etag"' },
+        }),
+        () => new Response(null, { status: 304 })
+      )
+    }
+    const metrics = await handleRequest(
+      new Request('http://localhost/api/metrics'),
+      () => new Response()
+    )
+    const body = await metrics.text()
+    expect(body).toContain(
+      'http_requests_total{method="GET",route="/assets/*",status="304"}'
+    )
+    expect(body).toContain(
+      'http_requests_total{method="GET",route="/*",status="304"}'
+    )
+    expect(body).not.toContain('route="redirect",status="304"')
+  })
+
   it('handles route matching errors and malformed paths', async () => {
     const matcher = {
       getMatchedRoutes: () => {

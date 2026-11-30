@@ -159,11 +159,12 @@ export async function handleRequest(
     status = response.status
     if (status >= 500) span.setStatus({ code: SpanStatusCode.ERROR })
     if (route === 'unmatched') {
-      if (status >= 300 && status < 400) route = 'redirect'
-      else if (status >= 200 && status < 300) {
+      if ((status >= 200 && status < 300) || status === 304) {
         if (pathname.startsWith('/assets/')) route = '/assets/*'
         else if (rootAssets.has(pathname)) route = '/*'
       }
+      if (route === 'unmatched' && status >= 300 && status < 400)
+        route = 'redirect'
       span.updateName(`${method} ${route}`)
       span.setAttribute('http.route', route)
     }
