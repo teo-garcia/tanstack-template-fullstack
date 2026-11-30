@@ -82,7 +82,7 @@ export async function handleRequest(
   const pathname = new URL(request.url).pathname
   const id = requestId(request)
   const method = methods.has(request.method) ? request.method : 'OTHER'
-  const route =
+  let route =
     pathname === '/api/metrics' ? '/api/metrics' : routePattern(pathname)
   const start = performance.now()
   const parent = propagation.extract(
@@ -113,6 +113,11 @@ export async function handleRequest(
       }
     )
     status = response.status
+    if (route === 'unmatched' && status >= 200 && status < 400) {
+      route = pathname.startsWith('/assets/') ? '/assets/*' : '/*'
+      span.updateName(`${method} ${route}`)
+      span.setAttribute('http.route', route)
+    }
     const headers = new Headers(response.headers)
     headers.set('x-request-id', id)
     return new Response(response.body, {

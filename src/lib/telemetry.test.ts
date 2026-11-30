@@ -18,6 +18,36 @@ describe('server telemetry', () => {
     expect(routePattern('/missing/123', router)).toBe('unmatched')
   })
 
+  it('labels served assets by prefix and leaves missing assets unmatched', async () => {
+    await handleRequest(
+      new Request('http://localhost/assets/app-123.js'),
+      async () => new Response('asset')
+    )
+    await handleRequest(
+      new Request('http://localhost/assets/missing.js'),
+      async () => new Response('not found', { status: 404 })
+    )
+    await handleRequest(
+      new Request('http://localhost/favicon.ico'),
+      async () => new Response('icon')
+    )
+    const metrics = await handleRequest(
+      new Request('http://localhost/api/metrics'),
+      async () => new Response()
+    )
+    const body = await metrics.text()
+    expect(body).toContain(
+      'http_requests_total{method="GET",route="/assets/*",status="200"}'
+    )
+    expect(body).toContain(
+      'http_requests_total{method="GET",route="unmatched",status="404"}'
+    )
+    expect(body).toContain(
+      'http_requests_total{method="GET",route="/*",status="200"}'
+    )
+    expect(body).not.toContain('app-123.js')
+  })
+
   it('returns 404 for disabled metrics', async () => {
     vi.stubEnv('METRICS_ENABLED', 'false')
     const response = await handleRequest(

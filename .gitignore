@@ -23,5 +23,3 @@ playwright/.cache/
 
 __screenshots__/
 .vitest-attachments/
-
-.pnpm-store/
