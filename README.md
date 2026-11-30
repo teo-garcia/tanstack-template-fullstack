@@ -112,6 +112,21 @@ preload policy belong to the hosting layer.
 
 ---
 
+## Server telemetry
+
+`GET /api/metrics` exposes Prometheus request and Node process metrics. Set
+`METRICS_ENABLED=false` to disable it. Requests have an `x-request-id` response
+header; valid incoming IDs are reused. Production request logs are JSON lines.
+Request durations and spans measure time to response headers (time to first
+byte), not completion of a streamed body.
+
+Set `OTEL_ENABLED=true` to export server traces over OTLP/HTTP. The service name
+comes from `OTEL_SERVICE_NAME` (default `tanstack-template-fullstack`), and
+`OTEL_EXPORTER_OTLP_ENDPOINT` configures the collector base URL (default
+`http://localhost:4318`). The application can run without a collector.
+
+---
+
 ## Shared Configs
 
 | Package                              | Role                |
