@@ -19,6 +19,7 @@ import {
 } from 'prom-client'
 
 import { getRouter } from '../router'
+import { securityHeaders } from './security-headers'
 
 const registry = new Registry()
 collectDefaultMetrics({ register: registry })
@@ -36,14 +37,25 @@ const durations = new Histogram({
 })
 
 if (process.env.OTEL_ENABLED === 'true') {
-  const sdk = new NodeSDK({
-    resource: resourceFromAttributes({
-      [ATTR_SERVICE_NAME]:
-        process.env.OTEL_SERVICE_NAME || 'tanstack-template-fullstack',
-    }),
-    traceExporter: new OTLPTraceExporter(),
-  })
-  sdk.start()
+  try {
+    const sdk = new NodeSDK({
+      resource: resourceFromAttributes({
+        [ATTR_SERVICE_NAME]:
+          process.env.OTEL_SERVICE_NAME || 'tanstack-template-fullstack',
+      }),
+      traceExporter: new OTLPTraceExporter(),
+    })
+    sdk.start()
+    process.once('SIGTERM', () => {
+      void sdk
+        .shutdown()
+        .catch((error: unknown) =>
+          console.error('Telemetry shutdown failed', error)
+        )
+    })
+  } catch (error) {
+    console.error('Telemetry startup failed', error)
+  }
 }
 
 const router = getRouter()
@@ -59,15 +71,28 @@ const methods = new Set([
   'CONNECT',
 ])
 
+const rootAssets = new Set([
+  '/favicon.ico',
+  '/robots.txt',
+  '/sitemap.xml',
+  '/mockServiceWorker.js',
+])
+
 type RouteMatcher = Pick<typeof router, 'getMatchedRoutes'>
 
 export function routePattern(
   pathname: string,
   matcher: RouteMatcher = router
 ): string {
-  const [, params, route] = matcher.getMatchedRoutes(pathname)
-  if (!route || params['**']) return 'unmatched'
-  return route.fullPath.replace(/\$([A-Za-z0-9_]+)/g, ':$1').replace(/\$/g, '*')
+  try {
+    const [, params, route] = matcher.getMatchedRoutes(pathname)
+    if (!route || params['**']) return 'unmatched'
+    return route.fullPath
+      .replace(/\$([A-Za-z0-9_]+)/g, ':$1')
+      .replace(/\$/g, '*')
+  } catch {
+    return 'unmatched'
+  }
 }
 
 export function requestId(request: Request): string {
@@ -82,8 +107,21 @@ export async function handleRequest(
   const pathname = new URL(request.url).pathname
   const id = requestId(request)
   const method = methods.has(request.method) ? request.method : 'OTHER'
-  let route =
-    pathname === '/api/metrics' ? '/api/metrics' : routePattern(pathname)
+  if (pathname === '/api/metrics') {
+    const headers = new Headers(Object.fromEntries(securityHeaders))
+    headers.set('x-request-id', id)
+    if (process.env.METRICS_ENABLED === 'false')
+      return new Response('Not Found', { status: 404, headers })
+    if (method !== 'GET' && method !== 'HEAD') {
+      headers.set('allow', 'GET, HEAD')
+      return new Response('Method Not Allowed', { status: 405, headers })
+    }
+    headers.set('content-type', registry.contentType)
+    return new Response(method === 'HEAD' ? null : await registry.metrics(), {
+      headers,
+    })
+  }
+  let route = routePattern(pathname)
   const start = performance.now()
   const parent = propagation.extract(
     context.active(),
@@ -102,22 +140,21 @@ export async function handleRequest(
     const response = await context.with(
       trace.setSpan(parent, span),
       async () => {
-        if (pathname === '/api/metrics') {
-          if (process.env.METRICS_ENABLED === 'false')
-            return new Response('Not Found', { status: 404 })
-          return new Response(await registry.metrics(), {
-            headers: { 'content-type': registry.contentType },
-          })
-        }
         return next(request)
       }
     )
     status = response.status
-    if (route === 'unmatched' && status >= 200 && status < 400) {
-      route = pathname.startsWith('/assets/') ? '/assets/*' : '/*'
+    if (status >= 500) span.setStatus({ code: SpanStatusCode.ERROR })
+    if (route === 'unmatched') {
+      if (status >= 300 && status < 400) route = 'redirect'
+      else if (status >= 200 && status < 300) {
+        if (pathname.startsWith('/assets/')) route = '/assets/*'
+        else if (rootAssets.has(pathname)) route = '/*'
+      }
       span.updateName(`${method} ${route}`)
       span.setAttribute('http.route', route)
     }
+    if (status < 200) return response
     const headers = new Headers(response.headers)
     headers.set('x-request-id', id)
     return new Response(response.body, {
@@ -126,17 +163,16 @@ export async function handleRequest(
       statusText: response.statusText,
     })
   } catch (error) {
+    span.recordException(error instanceof Error ? error : String(error))
     span.setStatus({ code: SpanStatusCode.ERROR })
     throw error
   } finally {
     const duration = performance.now() - start
     span.setAttribute('http.response.status_code', status)
     span.end()
-    if (pathname !== '/api/metrics') {
-      const labels = { method, route, status: String(status) }
-      requests.inc(labels)
-      durations.observe(labels, duration / 1000)
-    }
+    const labels = { method, route, status: String(status) }
+    requests.inc(labels)
+    durations.observe(labels, duration / 1000)
     if (process.env.NODE_ENV === 'production') {
       console.log(
         JSON.stringify({

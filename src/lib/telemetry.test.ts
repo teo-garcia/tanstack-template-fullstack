@@ -1,13 +1,24 @@
 import {
+  type Span,
+  SpanStatusCode,
+  trace,
+  type Tracer,
+} from '@opentelemetry/api'
+import {
   createRootRoute,
   createRoute,
   createRouter,
 } from '@tanstack/react-router'
+import type { NitroAppPlugin } from 'nitro/types'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import telemetryPlugin from '../telemetry-plugin'
 import { handleRequest, routePattern } from './telemetry'
 
-afterEach(() => vi.unstubAllEnvs())
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.restoreAllMocks()
+})
 
 describe('server telemetry', () => {
   it('uses a route pattern instead of an id or query', () => {
@@ -46,6 +57,149 @@ describe('server telemetry', () => {
       'http_requests_total{method="GET",route="/*",status="200"}'
     )
     expect(body).not.toContain('app-123.js')
+  })
+
+  it('handles route matching errors and malformed paths', async () => {
+    const matcher = {
+      getMatchedRoutes: () => {
+        throw new Error('bad path')
+      },
+    }
+    expect(routePattern('/tasks/%E0%A4%A', matcher as never)).toBe('unmatched')
+    const response = await handleRequest(
+      new Request('http://localhost/tasks/%E0%A4%A'),
+      () => new Response('missing', { status: 404 })
+    )
+    expect(response.headers.get('x-request-id')).toBeTruthy()
+  })
+
+  it('labels redirects separately and keeps unknown successful paths unmatched', async () => {
+    await handleRequest(
+      new Request('http://localhost/redirect-me'),
+      () => new Response(null, { status: 302 })
+    )
+    await handleRequest(
+      new Request('http://localhost/dynamic-handler'),
+      () => new Response('ok')
+    )
+    const response = await handleRequest(
+      new Request('http://localhost/api/metrics'),
+      () => new Response()
+    )
+    const body = await response.text()
+    expect(body).toContain(
+      'http_requests_total{method="GET",route="redirect",status="302"}'
+    )
+    expect(body).toContain(
+      'http_requests_total{method="GET",route="unmatched",status="200"}'
+    )
+  })
+
+  it('logs production requests and counts thrown errors as 500', async () => {
+    vi.stubEnv('NODE_ENV', 'production')
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const error = new Error('failed')
+    await expect(
+      handleRequest(
+        new Request('http://localhost/api/health', {
+          headers: { 'x-request-id': 'test-id' },
+        }),
+        () => {
+          throw error
+        }
+      )
+    ).rejects.toBe(error)
+    const entry = JSON.parse(String(log.mock.calls[0]?.[0]))
+    expect(entry).toMatchObject({
+      level: 'info',
+      msg: 'request',
+      method: 'GET',
+      route: '/api/health',
+      status: 500,
+      request_id: 'test-id',
+    })
+    expect(entry.timestamp).toBeTruthy()
+    expect(entry.duration_ms).toEqual(expect.any(Number))
+    const metrics = await handleRequest(
+      new Request('http://localhost/api/metrics'),
+      () => new Response()
+    )
+    expect(await metrics.text()).toContain(
+      'http_requests_total{method="GET",route="/api/health",status="500"}'
+    )
+    expect(log).toHaveBeenCalledTimes(1)
+  })
+
+  it('marks returned and thrown server errors on spans', async () => {
+    const span = {
+      setStatus: vi.fn(),
+      recordException: vi.fn(),
+      setAttribute: vi.fn(),
+      updateName: vi.fn(),
+      end: vi.fn(),
+      spanContext: () => ({
+        traceId: '0'.repeat(32),
+        spanId: '0'.repeat(16),
+        traceFlags: 0,
+      }),
+    }
+    const tracer = { startSpan: () => span as unknown as Span }
+    vi.spyOn(trace, 'getTracer').mockReturnValue(tracer as unknown as Tracer)
+    await handleRequest(
+      new Request('http://localhost/api/health'),
+      () => new Response('failed', { status: 500 })
+    )
+    expect(span.setStatus).toHaveBeenCalledWith({ code: SpanStatusCode.ERROR })
+    const error = new Error('thrown')
+    await expect(
+      handleRequest(new Request('http://localhost/api/health'), () => {
+        throw error
+      })
+    ).rejects.toBe(error)
+    expect(span.recordException).toHaveBeenCalledWith(error)
+  })
+
+  it('excludes scrapes from metrics, spans and logs and secures all scrape responses', async () => {
+    vi.stubEnv('NODE_ENV', 'production')
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const tracer = vi.spyOn(trace, 'getTracer')
+    for (const method of ['GET', 'HEAD', 'POST']) {
+      const response = await handleRequest(
+        new Request('http://localhost/api/metrics', { method }),
+        () => new Response()
+      )
+      expect(response.status).toBe(method === 'POST' ? 405 : 200)
+      expect(response.headers.get('content-security-policy')).toBeTruthy()
+      expect(response.headers.get('x-request-id')).toBeTruthy()
+      if (method === 'GET')
+        expect(await response.text()).not.toContain('route="/api/metrics"')
+      if (method === 'HEAD') expect(await response.text()).toBe('')
+    }
+    expect(log).not.toHaveBeenCalled()
+    expect(tracer).not.toHaveBeenCalled()
+  })
+
+  it('wraps the Nitro fetch handler', async () => {
+    const original = vi.fn(
+      (request: Request): Response | Promise<Response> =>
+        new Response(request.method === 'GET' ? 'original' : 'other')
+    )
+    const app = { fetch: original }
+    telemetryPlugin(app as unknown as Parameters<NitroAppPlugin>[0])
+    const response = await app.fetch(new Request('http://localhost/api/health'))
+    expect(await response.text()).toBe('original')
+    expect(response.headers.get('x-request-id')).toBeTruthy()
+    expect(original).toHaveBeenCalledOnce()
+  })
+
+  it('returns informational responses without reconstructing them', async () => {
+    const response = new Response(null)
+    Object.defineProperty(response, 'status', { value: 101 })
+    const result = await handleRequest(
+      new Request('http://localhost/api/health'),
+      () => response
+    )
+    expect(result).toBe(response)
   })
 
   it('returns 404 for disabled metrics', async () => {
