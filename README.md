@@ -110,6 +110,9 @@ Referrer-Policy, X-Content-Type-Options, and X-Frame-Options.
 HSTS is intentionally deployment-owned because TLS termination and domain
 preload policy belong to the hosting layer.
 
+`pnpm test:e2e` also runs an axe-core accessibility check (serious and critical
+violations fail) on the home and not-found pages in light and dark mode.
+
 ---
 
 ## Server telemetry

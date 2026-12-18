@@ -107,8 +107,9 @@ function ErrorComponent({ error, reset }: Readonly<ErrorComponentProps>) {
 
 function NotFoundComponent() {
   return (
-    <RootDocument title={`${siteMetadata.shortName} | Page not found`}>
+    <>
+      <title>{`${siteMetadata.shortName} | Page not found`}</title>
       <RouteNotFoundState />
-    </RootDocument>
+    </>
   )
 }
