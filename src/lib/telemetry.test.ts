@@ -29,6 +29,12 @@ describe('server telemetry', () => {
     expect(routePattern('/missing/123', router)).toBe('unmatched')
   })
 
+  it('labels every /api/v1 request with one route and keeps health apart', () => {
+    expect(routePattern('/api/v1/tasks')).toBe('/api/v1/*')
+    expect(routePattern('/api/v1/tasks/12?x=1')).toBe('/api/v1/*')
+    expect(routePattern('/api/health')).toBe('/api/health')
+  })
+
   it('labels served assets by prefix and leaves missing assets unmatched', async () => {
     await handleRequest(
       new Request('http://localhost/assets/app-123.js'),

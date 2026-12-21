@@ -4,7 +4,9 @@ import react from '@teo-garcia/eslint-config-shared/react'
 import { defineConfig } from 'eslint/config'
 
 export default defineConfig([
-  { ignores: ['src/routeTree.gen.ts', '.output/**'] },
+  {
+    ignores: ['src/routeTree.gen.ts', 'src/lib/api/schema.d.ts', '.output/**'],
+  },
   ...base,
   ...react,
   ...playwright,

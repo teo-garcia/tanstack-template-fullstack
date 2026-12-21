@@ -12,13 +12,16 @@ export default mergeConfig(
       projects: [
         {
           extends: true,
-          test: { name: 'browser', exclude: ['src/lib/telemetry.test.ts'] },
+          test: {
+            name: 'browser',
+            exclude: ['src/lib/telemetry.test.ts', 'src/**/*.server.test.ts'],
+          },
         },
         {
           resolve: { tsconfigPaths: true },
           test: {
             name: 'server',
-            include: ['src/lib/telemetry.test.ts'],
+            include: ['src/lib/telemetry.test.ts', 'src/**/*.server.test.ts'],
             browser: { enabled: false },
           },
         },
