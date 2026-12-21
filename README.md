@@ -70,6 +70,7 @@ Run `make help` to list the available shortcuts for the pnpm scripts.
 | `pnpm lint:es`      | Lint and fix with ESLint               |
 | `pnpm lint:ts`      | TypeScript type checking               |
 | `pnpm format`       | Format with Prettier                   |
+| `pnpm api:types`    | Generate client types from the backend |
 
 ---
 
@@ -85,6 +86,54 @@ Run `make help` to list the available shortcuts for the pnpm scripts.
 | `src/router.tsx`  | Router instance factory     |
 | `public/`         | Static assets               |
 | `e2e/`            | Playwright E2E tests        |
+
+---
+
+## Connecting a Backend
+
+Any backend template that serves `/api/v1/tasks` works (Nest, Adonis, FastAPI,
+Django, Spring, Gin, ...). Set the server-only `API_BASE_URL` and the browser
+keeps calling same-origin `/api/v1/*`:
+
+```bash
+# in the backend: run it on another port (several default to 3000)
+PORT=3001 pnpm start        # or the backend's equivalent
+
+# in this app
+API_BASE_URL=http://localhost:3001 pnpm dev
+```
+
+`src/routes/api.v1.$.ts` forwards the method, query, body, `content-type`,
+`accept`, `x-request-id` and `x-forwarded-for` to `API_BASE_URL` when the
+request arrives (not at build time). It never forwards cookies or authorization,
+only calls `API_BASE_URL`, accepts bodies up to 1 MiB, and does not follow
+redirects. Failures use the standard error envelope: `503` when `API_BASE_URL`
+is unset, `502` when the backend is unreachable or redirects, `504` after 10
+seconds. `/api/health` and `/api/metrics` are not affected.
+
+`src/lib/api/client.ts` has `listTasks` and `createTask`, and
+`src/lib/hooks/use-tasks.ts` wraps them as `useTasks` and `useCreateTask`
+(TanStack Query). Failures throw `ApiError` with the status, message, request id
+and `errors`, a map of field name to messages
+(`{ title: ['must not be empty'] }`) for a 422. The client uses relative URLs,
+so it runs in the browser only; call it from queries and mutations, not from
+route loaders.
+
+The types come from the backend. `src/lib/api/schema.d.ts` is generated and
+committed; never edit it. After the backend API changes, regenerate it:
+
+```bash
+API_BASE_URL=http://localhost:3001 pnpm api:types   # reads $API_BASE_URL/openapi.json
+API_SPEC=./openapi.json pnpm api:types              # or a file or URL
+```
+
+`src/lib/api/types.ts` reads each type from the schema by path, so a changed
+backend shows up as a type error here rather than at runtime. There is no
+authentication.
+
+`x-forwarded-for` is passed through as received. Behind a reverse proxy that
+appends the client address, set `TRUST_PROXY_HOPS=1` in the backend so rate
+limits follow each client; otherwise the backend sees every user as this server.
 
 ---
 
