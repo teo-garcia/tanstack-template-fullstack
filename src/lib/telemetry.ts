@@ -106,6 +106,8 @@ export async function handleRequest(
 ): Promise<Response> {
   const pathname = new URL(request.url).pathname
   const id = requestId(request)
+  // Nitro passes this same request to the API proxy. Keep the body stream intact.
+  request.headers.set('x-request-id', id)
   const method = methods.has(request.method) ? request.method : 'OTHER'
   if (pathname === '/api/metrics') {
     const headers = new Headers(Object.fromEntries(securityHeaders))
