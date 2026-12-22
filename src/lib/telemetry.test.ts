@@ -1,3 +1,6 @@
+import { EventEmitter } from 'node:events'
+import type { ServerResponse } from 'node:http'
+
 import {
   type Span,
   SpanStatusCode,
@@ -13,6 +16,7 @@ import type { NitroAppPlugin } from 'nitro/types'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import telemetryPlugin from '../telemetry-plugin'
+import { logFailure, logger } from './logger'
 import { handleRequest, routePattern } from './telemetry'
 
 afterEach(() => {
@@ -21,6 +25,85 @@ afterEach(() => {
 })
 
 describe('server telemetry', () => {
+  it.each([true, false])(
+    'records one completion on Node close, writableFinished=%s',
+    async (writableFinished) => {
+      vi.stubEnv('NODE_ENV', 'production')
+      const warning = vi.spyOn(logger, 'warn').mockImplementation(() => {})
+      const info = vi.spyOn(logger, 'info').mockImplementation(() => {})
+      const res = Object.assign(new EventEmitter(), {
+        statusCode: 201,
+        writableFinished,
+      })
+      const request = Object.assign(
+        new Request(
+          'http://localhost/api/v1/tasks/private-marker?hidden=private-marker',
+          {
+            method: 'POST',
+            body: 'private-marker',
+            headers: {
+              'x-request-id': 'invalid id',
+              authorization: 'private-marker',
+            },
+          }
+        ),
+        { runtime: { node: { res: res as unknown as ServerResponse } } }
+      )
+      const response = await handleRequest(
+        request,
+        () => new Response('private-marker', { status: 201 })
+      )
+      expect(warning).not.toHaveBeenCalled()
+      expect(info).not.toHaveBeenCalled()
+      if (writableFinished) res.emit('finish')
+      res.emit('close')
+      res.emit('close')
+      const calls = [...warning.mock.calls, ...info.mock.calls]
+      expect(calls).toHaveLength(1)
+      expect(JSON.parse(String(calls[0]?.[0]))).toEqual({
+        timestamp: expect.any(String),
+        level: writableFinished ? 'info' : 'warn',
+        msg: 'request',
+        method: 'POST',
+        route: '/api/v1/*',
+        status: writableFinished ? 201 : 499,
+        duration_ms: expect.any(Number),
+        request_id: response.headers.get('x-request-id'),
+      })
+    }
+  )
+
+  it('keeps development output short and bounded', async () => {
+    vi.stubEnv('NODE_ENV', 'development')
+    const log = vi.spyOn(logger, 'warn').mockImplementation(() => {})
+    await handleRequest(
+      new Request(
+        'http://localhost/api/v1/tasks/private-marker?q=private-marker',
+        { headers: { 'x-request-id': 'probe' } }
+      ),
+      () => new Response(null, { status: 422 })
+    )
+    expect(log).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /^warn request GET \/api\/v1\/\* 422 [0-9.]+ms id=probe$/
+      )
+    )
+  })
+
+  it('reports telemetry failures with a fixed category', () => {
+    vi.stubEnv('NODE_ENV', 'production')
+    const log = vi.spyOn(logger, 'error').mockImplementation(() => {})
+    logFailure('telemetry_startup_failed')
+    logFailure('telemetry_shutdown_failed')
+    expect(log.mock.calls.map(([line]) => JSON.parse(String(line)))).toEqual(
+      ['telemetry_startup_failed', 'telemetry_shutdown_failed'].map((msg) => ({
+        timestamp: expect.any(String),
+        level: 'error',
+        msg,
+      }))
+    )
+  })
+
   it('uses a route pattern instead of an id or query', () => {
     const root = createRootRoute()
     const task = createRoute({ getParentRoute: () => root, path: '/tasks/$id' })
@@ -145,7 +228,7 @@ describe('server telemetry', () => {
 
   it('logs production requests and counts thrown errors as 500', async () => {
     vi.stubEnv('NODE_ENV', 'production')
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const log = vi.spyOn(logger, 'error').mockImplementation(() => {})
     const error = new Error('failed')
     await expect(
       handleRequest(
@@ -159,13 +242,14 @@ describe('server telemetry', () => {
     ).rejects.toBe(error)
     const entry = JSON.parse(String(log.mock.calls[0]?.[0]))
     expect(entry).toMatchObject({
-      level: 'info',
+      level: 'error',
       msg: 'request',
       method: 'GET',
       route: '/api/health',
       status: 500,
       request_id: 'test-id',
     })
+    expect(log.mock.calls[0]?.[0]).not.toContain('failed')
     expect(entry.timestamp).toBeTruthy()
     expect(entry.duration_ms).toEqual(expect.any(Number))
     const metrics = await handleRequest(
@@ -204,12 +288,13 @@ describe('server telemetry', () => {
         throw error
       })
     ).rejects.toBe(error)
-    expect(span.recordException).toHaveBeenCalledWith(error)
+    expect(span.recordException).toHaveBeenCalledWith('request_failed')
   })
 
   it('excludes scrapes from metrics, spans and logs and secures all scrape responses', async () => {
     vi.stubEnv('NODE_ENV', 'production')
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const log = vi.spyOn(logger, 'info').mockImplementation(() => {})
+    const warning = vi.spyOn(logger, 'warn').mockImplementation(() => {})
     const tracer = vi.spyOn(trace, 'getTracer')
     for (const method of ['GET', 'HEAD', 'POST']) {
       const response = await handleRequest(
@@ -224,6 +309,7 @@ describe('server telemetry', () => {
       if (method === 'HEAD') expect(await response.text()).toBe('')
     }
     expect(log).not.toHaveBeenCalled()
+    expect(warning).not.toHaveBeenCalled()
     expect(tracer).not.toHaveBeenCalled()
   })
 

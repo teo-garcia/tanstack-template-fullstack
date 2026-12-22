@@ -169,8 +169,10 @@ violations fail) on the home and not-found pages in light and dark mode.
 `GET /api/metrics` exposes Prometheus request and Node process metrics. Set
 `METRICS_ENABLED=false` to disable it. Requests have an `x-request-id` response
 header; valid incoming IDs are reused. Production request logs are JSON lines.
-Request durations and spans measure time to response headers (time to first
-byte), not completion of a streamed body.
+Collect stdout and stderr. Log duration includes the streamed body in Node.
+Disconnects log status 499. Warnings cover 4xx responses and errors cover 5xx.
+Development uses one readable line per request. Metrics and spans measure time
+to response headers. Metrics scrapes are excluded.
 
 Set `OTEL_ENABLED=true` to export server traces over OTLP/HTTP. The service name
 comes from `OTEL_SERVICE_NAME` (default `tanstack-template-fullstack`), and

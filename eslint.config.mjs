@@ -10,4 +10,5 @@ export default defineConfig([
   ...base,
   ...react,
   ...playwright,
+  { rules: { 'no-console': 'error' } },
 ])

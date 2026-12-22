@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import type { ServerResponse } from 'node:http'
 
 import {
   context,
@@ -19,6 +20,7 @@ import {
 } from 'prom-client'
 
 import { getRouter } from '../router'
+import { logFailure, logRequest } from './logger'
 import { securityHeaders } from './security-headers'
 
 const registry = new Registry()
@@ -47,14 +49,10 @@ if (process.env.OTEL_ENABLED === 'true') {
     })
     sdk.start()
     process.once('SIGTERM', () => {
-      void sdk
-        .shutdown()
-        .catch((error: unknown) =>
-          console.error('Telemetry shutdown failed', error)
-        )
+      void sdk.shutdown().catch(() => logFailure('telemetry_shutdown_failed'))
     })
-  } catch (error) {
-    console.error('Telemetry startup failed', error)
+  } catch {
+    logFailure('telemetry_startup_failed')
   }
 }
 
@@ -100,8 +98,11 @@ export function requestId(request: Request): string {
   return id && /^[A-Za-z0-9._-]{1,128}$/.test(id) ? id : randomUUID()
 }
 
+// Nitro's Node adapter exposes the native response for streamed bodies.
+type ServerRequest = Request & { runtime?: { node?: { res?: ServerResponse } } }
+
 export async function handleRequest(
-  request: Request,
+  request: ServerRequest,
   next: (request: Request) => Response | Promise<Response>
 ): Promise<Response> {
   const pathname = new URL(request.url).pathname
@@ -132,6 +133,15 @@ export async function handleRequest(
   }
   let route = malformedPath ? 'unmatched' : routePattern(pathname)
   const start = performance.now()
+  const res = request.runtime?.node?.res
+  const complete = (status: number) => {
+    const durationMs = Math.round((performance.now() - start) * 10) / 10
+    logRequest({ method, route, status, durationMs, id })
+  }
+  // Node emits close on both normal completion and interruption.
+  res?.once('close', () =>
+    complete(res.writableFinished ? res.statusCode : 499)
+  )
   const parent = propagation.extract(
     context.active(),
     Object.fromEntries(request.headers)
@@ -179,7 +189,7 @@ export async function handleRequest(
       statusText: response.statusText,
     })
   } catch (error) {
-    span.recordException(error instanceof Error ? error : String(error))
+    span.recordException('request_failed')
     span.setStatus({ code: SpanStatusCode.ERROR })
     throw error
   } finally {
@@ -189,19 +199,6 @@ export async function handleRequest(
     const labels = { method, route, status: String(status) }
     requests.inc(labels)
     durations.observe(labels, duration / 1000)
-    if (process.env.NODE_ENV === 'production') {
-      console.log(
-        JSON.stringify({
-          timestamp: new Date().toISOString(),
-          level: 'info',
-          msg: 'request',
-          method,
-          route,
-          status,
-          duration_ms: duration,
-          request_id: id,
-        })
-      )
-    }
+    if (!res) complete(request.signal.aborted ? 499 : status)
   }
 }
