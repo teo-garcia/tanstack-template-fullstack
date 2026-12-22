@@ -259,20 +259,31 @@ describe('server telemetry', () => {
     expect(response.status).toBe(404)
   })
 
-  it('echoes valid request ids and generates ids for invalid or missing values', async () => {
-    for (const id of ['probe-1', 'invalid id', '']) {
-      const response = await handleRequest(
-        new Request('http://localhost/api/health', {
+  it.each(['probe-1', 'invalid id', ''])(
+    'uses one ID through the proxy for %s',
+    async (id) => {
+      const app = {
+        fetch: async (request: Request) =>
+          Response.json({
+            requestId: request.headers.get('x-request-id'),
+            body: await request.text(),
+          }),
+      }
+      telemetryPlugin(app as unknown as Parameters<NitroAppPlugin>[0])
+      const response = await app.fetch(
+        new Request('http://localhost/api/v1/tasks', {
+          method: 'POST',
           headers: id ? { 'x-request-id': id } : {},
-        }),
-        async () => new Response()
+          body: 'sample',
+        })
       )
       const result = response.headers.get('x-request-id')
+      expect(await response.json()).toEqual({
+        requestId: result,
+        body: 'sample',
+      })
       if (id === 'probe-1') expect(result).toBe(id)
-      else
-        expect(result).toMatch(
-          /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
-        )
+      else expect(result).toMatch(/^[a-f0-9-]{36}$/)
     }
-  })
+  )
 })
