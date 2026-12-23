@@ -11,8 +11,7 @@ modern testing**
 [![TanStack Start](https://img.shields.io/badge/TanStack_Start-1.x-FF4154?logo=react)](https://tanstack.com/start)
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev)
 
-Part of the [@teo-garcia/templates](https://github.com/teo-garcia/templates)
-ecosystem
+Part of the [@teo-garcia/stack](https://github.com/teo-garcia/stack) ecosystem
 
 </div>
 
@@ -198,9 +197,7 @@ comes from `OTEL_SERVICE_NAME` (default `tanstack-template-fullstack`), and
 | --------------------------------- | --------------------------- |
 | `next-template-fullstack`         | Next.js full-stack app      |
 | `react-router-template-fullstack` | React Router full-stack app |
-| `expo-template-mobile`            | Expo mobile app             |
 | `nest-template-monolith`          | NestJS backend              |
-| `nest-template-microservice`      | NestJS microservice         |
 | `fastapi-template-monolith`       | FastAPI backend             |
 
 ---
