@@ -5,7 +5,13 @@ import { defineConfig } from 'eslint/config'
 
 export default defineConfig([
   {
-    ignores: ['src/routeTree.gen.ts', 'src/lib/api/schema.d.ts', '.output/**'],
+    ignores: [
+      '.vercel*',
+      'vercel.ts',
+      'src/routeTree.gen.ts',
+      'src/lib/api/schema.d.ts',
+      '.output/**',
+    ],
   },
   ...base,
   ...react,

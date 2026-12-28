@@ -173,10 +173,10 @@ TanStack Router conventions own route-state wiring:
 
 ## Security Headers
 
-`src/server.ts` applies the default security headers in the TanStack Start
-server entry. `vercel.json` applies the same deployment headers to static
-assets: Content Security Policy, Cross-Origin-Opener-Policy, Permissions-Policy,
-Referrer-Policy, X-Content-Type-Options, and X-Frame-Options.
+`src/server.ts` applies the headers from `src/lib/security-headers.ts` to
+responses handled by TanStack Start. When a static server or CDN serves assets
+directly, configure the same headers there. Check both a page and a built asset
+after deployment.
 
 HSTS is intentionally deployment-owned because TLS termination and domain
 preload policy belong to the hosting layer.
