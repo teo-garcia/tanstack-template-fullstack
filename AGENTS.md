@@ -18,8 +18,9 @@ Setup, commands, and settings are in the README.
 - The browser calls `/api/v1` on this app, which forwards it to `API_BASE_URL`.
   Cookies and authorization are deliberately not forwarded; decide that when the
   project adds login.
-- A new external script, font, image, or API host must be added to both
-  `src/lib/security-headers.ts` and `vercel.json`.
+- Add new external script, font, image or API hosts to the appropriate directive
+  in `src/lib/security-headers.ts`. Apply the same policy wherever static assets
+  are served separately.
 - `src/routeTree.gen.ts` is generated from `src/routes`; leave it to the
   tooling.
 - Not-found and error components render inside the root document. Return only

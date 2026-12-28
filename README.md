@@ -22,7 +22,7 @@ Part of the [@teo-garcia/stack](https://github.com/teo-garcia/stack) ecosystem
 | Category         | Technologies                                      |
 | ---------------- | ------------------------------------------------- |
 | **Framework**    | TanStack Start with file-based routing and SSR    |
-| **Bundler**      | Vite 7                                            |
+| **Bundler**      | Vite 8                                            |
 | **UI**           | React 19, Tailwind CSS 4, Lucide Icons            |
 | **Data**         | TanStack Query for server state, server functions |
 | **Type Safety**  | TypeScript with strict mode                       |
@@ -41,12 +41,35 @@ Part of the [@teo-garcia/stack](https://github.com/teo-garcia/stack) ecosystem
 ## Quick Start
 
 ```bash
-pnpm install
+pnpm install --frozen-lockfile
 cp .env.example .env
 pnpm dev
 ```
 
 The app starts on `http://localhost:3000`.
+
+### Development with Docker Compose
+
+Run `docker compose up --build` to start the app on its own. The home page and
+`/api/health` work without a backend. For API forwarding, set `API_BASE_URL` to
+an address reachable from the container, such as
+`http://host.docker.internal:3001` for a host backend on Docker Desktop.
+
+Use `APP_PORT=3100 docker compose up --build` for `http://localhost:3100`.
+Compose uses `APP_PORT`, then `PORT`, then 3000. The app listens on 3000 inside
+the container. With a numeric host port, `VITE_PUBLIC_URL` defaults to
+`http://localhost:<port>`. To bind to loopback, set the matching public URL
+explicitly.
+
+```bash
+APP_PORT=127.0.0.1:3100 VITE_PUBLIC_URL=http://127.0.0.1:3100 docker compose up --build
+```
+
+When upgrading, comment out the old `APP_PORT` default in `.env` to use the
+`PORT` fallback. For an automatic public URL with a numeric port, comment out
+the old `VITE_PUBLIC_URL` default. If the previous database and Redis services
+are unused, run `docker compose down` with the old file before upgrading. This
+preserves their named volumes.
 
 ---
 
@@ -150,10 +173,10 @@ TanStack Router conventions own route-state wiring:
 
 ## Security Headers
 
-`src/server.ts` applies the default security headers in the TanStack Start
-server entry. `vercel.json` applies the same deployment headers to static
-assets: Content Security Policy, Cross-Origin-Opener-Policy, Permissions-Policy,
-Referrer-Policy, X-Content-Type-Options, and X-Frame-Options.
+`src/server.ts` applies the headers from `src/lib/security-headers.ts` to
+responses handled by TanStack Start. When a static server or CDN serves assets
+directly, configure the same headers there. Check both a page and a built asset
+after deployment.
 
 HSTS is intentionally deployment-owned because TLS termination and domain
 preload policy belong to the hosting layer.
