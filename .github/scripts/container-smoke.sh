@@ -19,6 +19,13 @@ docker run --detach --name "$container" \
 
 for _ in $(seq 1 30); do
   if curl --fail --silent http://127.0.0.1:43118/api/health >/dev/null; then
+    # A healthy server can still render a link to a missing production stylesheet.
+    home=$(curl --fail --silent --show-error http://127.0.0.1:43118/)
+    styles=$(grep -oE 'href="/assets/[^"]+\.css"' <<<"$home" | cut -d '"' -f 2)
+    while IFS= read -r path; do
+      curl --fail --silent --show-error --output /dev/null --write-out '%{content_type}' \
+        "http://127.0.0.1:43118$path" | grep -q '^text/css'
+    done <<<"$styles"
     exit 0
   fi
   sleep 1

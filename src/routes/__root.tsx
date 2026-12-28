@@ -1,3 +1,5 @@
+import '~/lib/styles/globals.css'
+
 import {
   createRootRoute,
   type ErrorComponentProps,
@@ -19,7 +21,6 @@ import {
 import { ThemeSwitch } from '~/components/theme-switch/theme-switch'
 import { env } from '~/lib/env'
 import { getCanonicalUrl, getSeoMeta, siteMetadata } from '~/lib/seo'
-import appCss from '~/lib/styles/globals.css?url'
 
 export const Route = createRootRoute({
   head: () => ({
@@ -40,7 +41,6 @@ export const Route = createRootRoute({
         rel: 'stylesheet',
         href: 'https://fonts.googleapis.com/css2?family=Geist:wght@100..900&display=swap',
       },
-      { rel: 'stylesheet', href: appCss },
       { rel: 'icon', href: '/favicon.ico', type: 'image/x-icon' },
     ],
   }),
